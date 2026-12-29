@@ -693,6 +693,67 @@ const tutor=(()=>{
  const example={url:'https://api.deepseek.com/chat/completions',model:'deepseek-flash'}
  let active=null,request=null,originQuestion=null
  const stop=()=>{request?.abort();request=null}
+ let saved=null,storeError=false,busy=false
+ function storage(value){
+  return new Promise((resolve,reject)=>{
+   const open=indexedDB.open('xiye-ai-v1',1)
+   open.onupgradeneeded=()=>open.result.createObjectStore('preferences')
+   open.onerror=open.onblocked=()=>reject(Error('浏览器存储不可用'))
+   open.onsuccess=()=>{
+    const db=open.result
+    try{
+     const tx=db.transaction('preferences',value===undefined?'readonly':'readwrite')
+     const prefs=tx.objectStore('preferences')
+     const op=value===undefined?prefs.get('api'):value===null?prefs.delete('api'):prefs.put(value,'api')
+     tx.oncomplete=()=>resolve(op.result)
+     tx.onabort=()=>reject(Error('未能写入浏览器存储'))
+    }catch(e){reject(e)}finally{db.close()}
+   }
+  })
+ }
+ const ready=(async()=>{
+  try{
+   const v=await storage()
+   if(!v)return
+   const u=new URL(v.url)
+   if(u.protocol!=='https:'||u.href!==v.url||u.search||u.hash||u.username||u.password||typeof v.model!=='string')throw Error()
+   saved={url:v.url,model:v.model}
+   if(v.cipher){
+    const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:v.iv,additionalData:new TextEncoder().encode(v.url)},v.device,v.cipher)
+    active={...saved,host:u.host,key:new TextDecoder().decode(bytes),remember:true}
+   }
+  }catch{storeError=true}
+ })()
+ async function persist(c){
+  const v={url:c.url,model:c.model}
+  if(c.remember){
+   const enc=new TextEncoder()
+   v.device=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+   v.iv=crypto.getRandomValues(new Uint8Array(12))
+   v.cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv:v.iv,additionalData:enc.encode(v.url)},v.device,enc.encode(c.key))
+  }
+  await storage(v)
+  saved={url:c.url,model:c.model};storeError=false
+ }
+ async function change(clear){
+  if(busy)return
+  const status=$('aiStatus')
+  let c
+  try{if(!clear)c=config()}catch(e){status.textContent=e.message;return}
+  busy=true;stop()
+  const q=originQuestion
+  try{
+   if(clear){await storage(null);active=saved=null;storeError=false}
+   else{c.remember=$('aiRemember').checked;await persist(c);active=c}
+   if(!status.isConnected)return
+   if(!clear&&q)explain(q)
+   else{closeBox();toast(clear?'已清除本机 AI 配置':c.remember?'已在本机记住 API Key':'已保存地址和模型，密钥仅本页有效')}
+  }catch{
+   if(clear)active=null
+   else if(!c.remember)active=c
+   status.textContent=clear?'无法清除本机存储，请检查浏览器权限。':(c.remember?'无法记住密钥，请检查存储权限或取消勾选。':'当前页已启用，本地配置写入失败，旧设置可能仍然保留。')
+  }finally{busy=false}
+ }
  const guide='<details class="aiGuide"><summary>API 接入教程与常见问题</summary>'+
  '<ol><li>在服务商控制台创建独立的低额度密钥。例如访问 <a href="https://platform.deepseek.com/" target="_blank" rel="noopener noreferrer">DeepSeek 开放平台</a>，登录并创建 API Key。费用由服务商按用量收取。</li>'+
  '<li>可点下方示例填入地址与模型。其他服务请按文档填写完整的 HTTPS Chat Completions 接口地址和模型 ID。支持 Bearer 密钥、非流式 JSON 响应。</li>'+
@@ -700,19 +761,24 @@ const tutor=(()=>{
  '<p>浏览器直连会让密钥在本机可见。请遵守服务商规定，勿在公共设备输入长期密钥。更稳妥的方式是使用自己的受保护网关，在服务端保存供应商密钥，网页只填短期访问令牌。</p>'+
  '<p>连接失败时检查网络和地址。若服务不允许跨域请求，请让自己的网关允许本站来源 '+esc(location.origin)+' 的 POST、OPTIONS 请求以及 Authorization、Content-Type 请求头。不要使用陌生中转站。</p>'+
  '<a href="https://api-docs.deepseek.com/zh-cn/" target="_blank" rel="noopener noreferrer">DeepSeek 官方文档</a></details>'
- function setup(q=null){
+ async function setup(q=null){
+  await ready
   stop();originQuestion=q
   openBox('AI 设置','<div class="aiBox"><p>可选功能 · '+(active?'当前已启用 '+esc(active.host):'尚未启用')+'</p>'+guide+
   btn('填入 DeepSeek 示例','tutor.example()','line full')+
   '<label for="aiUrl">接口地址</label><input type="url" id="aiUrl" autocomplete="off" spellcheck="false" placeholder="https://…/chat/completions">'+
   '<label for="aiModel">模型 ID</label><input id="aiModel" autocomplete="off" spellcheck="false" placeholder="服务商提供的模型名">'+
-  '<label for="aiKey">API Key 或网关令牌</label><input id="aiKey" type="password" autocomplete="new-password" placeholder="仅当前页面有效">'+
-  '<p class="muted">仅向核对过的域名发送密钥。刷新后需重新填写，备份不含密钥。</p><p id="aiStatus" role="status"></p>'+
+  '<label for="aiKey">API Key 或网关令牌</label><input id="aiKey" type="password" autocomplete="new-password" placeholder="请输入密钥">'+
+  '<p class="muted">地址和模型保存在此浏览器，AI 设置不进入学习备份。</p>'+
+  '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="aiRemember" style="width:18px;height:18px;margin:0">在此设备记住 API Key</label>'+
+  '<p class="muted">仅建议在个人设备勾选。密钥加密保存在本机，同源网页脚本仍可使用。取消勾选并保存会移除已记住的密钥，当前页可继续使用。</p><p id="aiStatus" role="status"></p>'+
   '<div class="row">'+btn('测试连接','tutor.test()','line')+btn('保存设置','tutor.save()','primary')+'</div>'+
-  (active?btn('断开并清除密钥','tutor.clear()','line full'):'')+'</div>')
-  $('aiUrl').value=active?.url||'';$('aiModel').value=active?.model||''
+  (active||saved||storeError?btn('清除本机 AI 配置','tutor.clear()','line full'):'')+'</div>')
+  $('aiUrl').value=active?.url||saved?.url||'';$('aiModel').value=active?.model||saved?.model||''
+  $('aiRemember').checked=!!active?.remember
+  if(storeError)$('aiStatus').textContent='本地配置读取失败，请重新设置或清除。'
   if(active)$('aiKey').placeholder='沿用当前域名密钥，修改地址请重填'
-  $('aiUrl').oninput=()=>{$('aiKey').value='';$('aiStatus').textContent=''}
+  $('aiUrl').oninput=()=>{$('aiKey').value='';$('aiRemember').checked=false;$('aiStatus').textContent=''}
   $('modal').scrollTop=0
  }
  function config(){
@@ -723,7 +789,8 @@ const tutor=(()=>{
   if(!model||!key||!(/^[!-~]+$/).test(key))throw Error('请填写模型和有效密钥。')
   return {url:u.href,host:u.host,model,key}
  }
- function explain(q=Q[current()]){
+ async function explain(q=Q[current()]){
+  await ready
   stop();originQuestion=q
   if(!active)return setup(q)
   openBox('AI 解读','<div class="aiBox"><p>发送至 <b>'+esc(active.host)+'</b> · '+esc(active.model)+'</p>'+
@@ -759,9 +826,9 @@ const tutor=(()=>{
  $('modal').addEventListener('close',()=>{if(!$('modal').open&&$('modal').querySelector('.aiBox')){stop();$('modal').replaceChildren();originQuestion=null}})
  return {setup,explain,stop,settings:()=>setup(originQuestion),
   example(){stop();$('aiUrl').value=example.url;$('aiUrl').oninput();$('aiModel').value=example.model},
-  clear(){stop();active=null;closeBox();toast('已清除 AI 密钥')},
+  clear(){return change(true)},
+  save(){return change(false)},
   test(){try{const c=config();if(!request&&confirm('向 '+c.host+' 发送密钥和测试消息？可能产生费用。'))call(c,[{role:'user',content:'回复 OK'}])}catch(e){$('aiStatus').textContent=e.message}},
-  save(){try{const c=config();stop();active=c;if(originQuestion)explain(originQuestion);else{closeBox();toast('已启用 AI 解读')}}catch(e){$('aiStatus').textContent=e.message}},
   send(){
    const q=originQuestion
    if(!q||!active||request)return
