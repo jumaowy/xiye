@@ -1,4 +1,4 @@
-const cacheName='xiye-pages-3b37b921e688',files=["./", "manifest.webmanifest", "icon180.png", "icon192.png", "icon512.png", "pdf.mjs", "pdf.worker.mjs", "zip.js", "cfb.js"]
+const cacheName='xiye-pages-725e04ea03b7',files=["./", "manifest.webmanifest", "icon180.png", "icon192.png", "icon512.png", "pdf.mjs", "pdf.worker.mjs", "zip.js", "cfb.js"]
 self.addEventListener('install',e=>e.waitUntil(caches.open(cacheName).then(c=>c.addAll(files)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('xiye-pages-')&&k!==cacheName).map(k=>caches.delete(k)))).then(()=>self.clients.claim())))
 self.addEventListener('fetch',e=>{
