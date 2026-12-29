@@ -55,6 +55,7 @@ header button.bank:hover:not(:disabled){background:#095449;color:white}
 #reviewBar{position:sticky;bottom:-2px;background:white;padding:8px 0}
 
 #reviewBar button{margin:0}.welcome{max-width:510px;margin:clamp(18px,7vh,86px) auto;padding:clamp(20px,5vw,42px);text-align:center}.welcome .scene{display:block;position:static;width:145px;margin:0 auto 15px}.welcome h1{font-size:23px}.welcome p{color:#55716c;margin:12px 0 24px}.welcome .full{justify-content:center;margin:6px 0;min-height:48px}.welcomeLinks{display:flex;justify-content:space-between;margin:12px 0 20px}.welcomeLinks button{color:#107765;padding:6px}.welcome small{display:block;white-space:normal}header .wrap:has(>.logo+.line:last-child){height:68px;padding:0;flex-wrap:nowrap}
+.manage{border:1px solid var(--line);border-radius:14px;margin:14px 0;overflow:hidden}.manage .item{margin:0;border:none;border-radius:0}.manage span{overflow-wrap:anywhere;text-align:left}.manage>div{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:2px 6px}.manage>div button{padding:10px 6px;color:var(--green);font-size:14px}.manage>div .danger{color:#b73a30}.actions{margin:14px 0}.catalogQ{padding:16px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.catalogQ small{white-space:normal}.catalogQ>.lesson{margin:8px 0;font-weight:600}.catalogQ details{padding:10px 12px;margin-top:10px;border-radius:10px;background:#f3f8f6}.catalogQ summary{color:var(--green);cursor:pointer}.catalogQ hr{border:0;border-top:1px solid var(--line)}.catalogQ .table{overflow:auto}.catalogQ .figure{pointer-events:none}dialog p{overflow-wrap:anywhere}
 </style><!--The MIT License (MIT)
 
 Copyright (c) 2013-2020 Khan Academy and other contributors
@@ -82,7 +83,7 @@ SOFTWARE.
 <script>
 let builtin=null,machine=null
 function library(){
- return [...(db.legacy&&builtin?[[builtin,0],[machine,-1]]:[]),...db.banks.map((b,i)=>[b,i+1])]
+ return [...(db.legacy&&builtin?[[builtin,0],[machine,-1]].filter(([,id])=>!db.removed?.includes(id)):[]),...db.banks.map((b,i)=>[b,i+1])]
 }
 function welcome(error=false){
  S=null
@@ -136,12 +137,12 @@ function boot(id){
  if(!items.length)return welcome()
  if(!items.some(x=>x[1]===id))id=items[0][1]
 
- db.id=id;bank=id===-1?machine:[builtin,...db.banks][id];Q=bank.questions
+ db.id=id;bank=id===-1?machine:[builtin,...db.banks][id];Q=questionsOf(id)
  const fresh={log:{},sessions:[],configs:[],mode:0};R=id===-1?(db.mlRecord??=fresh):(db.records[id]??=fresh)
  enter(R.mode)
 }
 function practiceTypes(){
- if(bank===machine)return flash()?['单选','判断']:['单选','判断','填空','简答','计算','综合']
+ if(bank===machine)return ['单选','多选','判断','填空','简答','计算','综合','大题'].filter(t=>Q.some(q=>q.type===t&&(!flash()||q.options)))
  return types.slice(0,flash()?3:4)
 }
 function lessonText(value){
@@ -244,7 +245,7 @@ function rich(value){
 }
 function drawQuestion(i,c){
  const q=Q[i],r=stat(i),res=S.results[i],picked=res?.answer||S.picked
- let html='<div class="row"><div class="flex"><span class="pill">'+q.type+(q.type==='大题'?'':'题')+'</span><span class="muted">'+esc(q.chapter)+(bank===machine?' · 第 '+q.number+' 题 · '+q.score+' 分':'')+'</span></div>'+btn(icon('star')+'<span>'+(r.star?'已收藏':'收藏')+'</span>','toggleStar()','star '+(r.star?'gold':''))+'</div>'
+ let html='<div class="row"><div class="flex"><span class="pill">'+q.type+(q.type==='大题'?'':'题')+'</span><span class="muted">'+esc(q.chapter)+(q.notes?' · 第 '+q.number+' 题 · '+q.score+' 分':'')+'</span></div>'+btn(icon('star')+'<span>'+(r.star?'已收藏':'收藏')+'</span>','toggleStar()','star '+(r.star?'gold':''))+'</div>'
  if(flash())html+='<small>闪卡 '+(S.list.indexOf(i)+1)+'　·　本卡已答对 '+(r.hits||0)+' / '+c.n+' 次</small>'
  if(m===2)html+='<small>累计答错 '+r.misses+' 次'+(r.wrong?' · 待订正':' · 已订正')+'</small>'
  html+='<div class="question">'+(bank===machine?lessonText(q.text):rich(q.text))+'</div>'
@@ -265,7 +266,7 @@ function drawQuestion(i,c){
  html+='</div>'
  if(q.explanation){
   const disputed=bank===builtin&&[80,84].includes(i)||bank===machine&&[11,12].includes(i)
-  html+='<details class="explain" ontoggle="if(this.open)this.scrollIntoView({block: &quot;nearest&quot;})"><summary>'+icon('book')+'<span class="show">查看解析</span><span class="hide">收起解析</span>'+(disputed?'<small>'+(bank===machine?'解析有校核说明':'原卷答案存疑')+'</small>':'')+icon('down')+'</summary>'+(bank===machine?q.notes.map(n=>'<div class="mlnote"><b>'+esc(n.title)+'</b>'+lessonText(n.body)+'</div>').join(''):'<p>'+rich(q.explanation)+'</p>')+'</details>'
+  html+='<details class="explain" ontoggle="if(this.open)this.scrollIntoView({block: &quot;nearest&quot;})"><summary>'+icon('book')+'<span class="show">查看解析</span><span class="hide">收起解析</span>'+(disputed?'<small>'+(bank===machine?'解析有校核说明':'原卷答案存疑')+'</small>':'')+icon('down')+'</summary>'+(q.notes?q.notes.map(n=>'<div class="mlnote"><b>'+esc(n.title)+'</b>'+lessonText(n.body)+'</div>').join(''):'<p>'+rich(q.explanation)+'</p>')+'</details>'
  }
  }
  let back=flash()?'<small>剩余 '+S.queue.length+' 张</small>':btn(icon('left')+'上一题','jump(S.pos-1)','line',!S.pos)
@@ -315,7 +316,7 @@ function refresh(){
  $('match').innerHTML=btn(valid?'开始练习 · '+Math.min(total,cfg.size)+' / '+total+' 题':'请检查范围和数量','start(cfg)','primary full',!total)
 }
 function banks(){
- openBox('切换课程 / 管理题库',library().map(([b,i])=>btn('<span>'+esc(b.name)+'</span><small>'+b.questions.length+' 题 '+(i===db.id?'✓':'')+'</small>','closeBox();boot('+i+')','item '+(i===db.id?'ok':''))).join('')+'<label>添加其他科目</label>'+btn('识别 PDF / Word 题库','choosePaper()','primary full')+'<p class="muted">文件在本机识别。进度仅保存在当前浏览器，换设备或清理数据前请备份。</p>'+btn('添加到手机桌面','installGuide()','line full')+'<p class="muted">下载模板，按示例填写后导入 JSON 文件。题库之间的学习记录相互独立。</p>'+btn(icon('data')+'下载题库模板','download(template,"题库模板")','line full')+btn(icon('plus')+'导入 JSON 题库','readFile(false)','primary full'))
+ openBox('切换课程 / 管理题库',library().map(([b,i])=>bankTools(b,i)).join('')+'<label>添加其他科目</label>'+btn('识别 PDF / Word 题库','choosePaper()','primary full')+'<p class="muted">文件在本机识别。进度仅保存在当前浏览器，换设备或清理数据前请备份。</p>'+btn('添加到手机桌面','installGuide()','line full')+'<p class="muted">下载模板，按示例填写后导入 JSON 文件。题库之间的学习记录相互独立。</p>'+btn(icon('data')+'下载题库模板','download(template,"题库模板")','line full')+btn(icon('plus')+'导入 JSON 题库','readFile(false)','primary full'))
 }
 const template={name:'示例题库',questions:[{chapter:'基础',type:'单选',text:'1 + 1 等于多少？',options:['1','2','3','4'],answer:'B',explanation:'两个 1 相加等于 2。'},{chapter:'基础',type:'多选',text:'下列哪些是偶数？',options:['2','3','4'],answer:'AC'},{chapter:'基础',type:'判断',text:'0 是偶数。',options:['对','错'],answer:'A'},{chapter:'应用',type:'大题',text:'写出偶数的定义。',answer:'能被 2 整除的整数。'}]}
 function backup(){
@@ -358,6 +359,8 @@ function readFile(restore){
  for(const row of Object.values(r.log))if(['hits','misses','total'].some(k=>row[k]!=null&&!Number.isSafeInteger(row[k])))throw Error('无效的统计')
  }
  if(!confirm('恢复将覆盖当前学习记录和导入题库，确定继续？'))return
+ if(d.removed&&(!Array.isArray(d.removed)||d.removed.some(i=>i!==0&&i!==-1)))throw Error('题库记录无效')
+ if(d.extra)for(const id of [0,-1])if(d.extra[id])d.extra[id]=validate({name:'追加',questions:d.extra[id]}).questions
  await loadLibrary(d)
  }else{
  const b=validate(x)
@@ -510,18 +513,19 @@ function parsePaper(raw){
  }).filter(q=>q.text)
 }
 let drafts=[],reviewPage=0,draftName=''
-function choosePaper(){
+let updateId=null
+function choosePaper(target=null){
  const f=document.createElement('input');f.type='file';f.accept='.pdf,.docx,.doc'
- f.onchange=()=>{if(f.files[0])recognize(f.files[0])};f.click()
+ f.onchange=()=>{if(f.files[0])recognize(f.files[0],false,target)};f.click()
 }
 let originalPaper
-async function recognize(file,force=false){
+async function recognize(file,force=false,target=null){
  openBox('自动识题','<p id="scanProgress" class="muted">正在读取文件…</p>')
  const el=$('scanProgress')
  try{
  if(file.size>20971520)throw Error('单份文件不能超过 20 MB。')
  const bytes=new Uint8Array(await file.arrayBuffer())
- if(db.legacy&&builtin&&!force&&bytes.length===901626&&Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('')==='84fc2be5fec8f03914b09ef5bd896723f22b87850edd2ed1d7496c47bc9094a7'){
+ if(target===null&&getBank(0)&&!force&&bytes.length===901626&&Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('')==='84fc2be5fec8f03914b09ef5bd896723f22b87850edd2ed1d7496c47bc9094a7'){
  openBox('已匹配内置题库','<p>这份操作系统原卷已整理为 112 题，包含完整表格、图片和补充解析。</p>'+btn('打开操作系统题库','closeBox();boot(0)','primary full')+btn('重新识别原文','recognize(originalPaper,true)','line full'))
  originalPaper=file;return
  }
@@ -533,13 +537,15 @@ async function recognize(file,force=false){
  if(!drafts.length)throw Error('未找到题目，请检查文档格式。')
  draftName=file.name.replace(/\.[^.]+$/,'')
  if(library().map(x=>x[0]).some(x=>x.name===draftName))draftName+=' · 新导入'
+ updateId=target
+ if(target!==null)draftName=getBank(target).name
  reviewPage=0;review()
  }catch(e){el.textContent='识别失败。'+(e.message||'请确认文件格式，解除文档加密后重试。')}
 }
 function good(q){try{validate({name:'校对',questions:[q]});return true}catch{return false}}
 function review(){
  const first=reviewPage*10
- openBox('校对题库','<label>题库名称</label><input id="draftName" value="'+esc(draftName)+'" oninput="draftName=this.value"><p class="hint">请核对题型和答案。未识别到的答案可手动补充，也可以跳过该题。文档中的插图和公式可能需要另看原件。</p><div id="draftRows"></div><div id="reviewBar"><div id="draftCount" class="hint"></div><div class="row">'+btn('上一页','reviewPage--;review()','',!reviewPage)+btn('下一页','reviewPage++;review()','',first+10>=drafts.length)+'</div>'+btn('生成题库并开始练习','generateBank()','primary full')+'</div>')
+ openBox('校对题库','<label>题库名称</label><input id="draftName" '+(updateId!==null?'readonly':'')+' value="'+esc(draftName)+'" oninput="draftName=this.value"><p class="hint">请核对题型和答案。未识别到的答案可手动补充，也可以跳过该题。文档中的插图和公式可能需要另看原件。</p><div id="draftRows"></div><div id="reviewBar"><div id="draftCount" class="hint"></div><div class="row">'+btn('上一页','reviewPage--;review()','',!reviewPage)+btn('下一页','reviewPage++;review()','',first+10>=drafts.length)+'</div>'+btn(updateId!==null?'检查重复题目':'生成题库并开始练习','generateBank()','primary full')+'</div>')
  for(let j=first;j<Math.min(first+10,drafts.length);j++){
  const q=drafts[j],d=document.createElement('details')
  d.className='review'
@@ -568,6 +574,7 @@ function generateBank(){
  if(rows.length>qs.length&&!confirm('有 '+(rows.length-qs.length)+' 道题缺少有效答案或选项。只导入其余 '+qs.length+' 题吗？'))return
  try{
  const b=validate({name:draftName.trim(),questions:qs})
+ if(updateId!==null)return previewAppend(updateId,b.questions)
  if(library().map(x=>x[0]).some(x=>x.name===b.name))return alert('题库名称已存在，请修改名称。')
  const d={...db,banks:[...db.banks,b],id:db.banks.length+1}
  localStorage.setItem(key,JSON.stringify(d))
@@ -577,4 +584,105 @@ function generateBank(){
 
 function installGuide(){openBox('添加到手机桌面','<h3>iPhone / iPad</h3><p>在 Safari 中打开网站，点“分享” → “添加到主屏幕”，再点“添加”。</p><h3>安卓</h3><p>在 Chrome 菜单中选择“安装应用”或“添加到主屏幕”。</p><p>建议添加后从桌面开始刷题。桌面版和浏览器的本地进度可能相互独立，可用备份功能转移。</p>')}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(console.warn)
+
+function getBank(id){return library().find(([,i])=>i===id)?.[0]}
+function questionsOf(id){
+ const questions=getBank(id).questions
+ return id>0?questions:questions.concat(db.extra?.[id]||[])
+}
+function bankTools(b,id){
+ return '<section class="manage">'+btn('<span>'+esc(b.name)+'</span><small>'+questionsOf(id).length+' 题 '+(id===db.id?'✓':'')+'</small>','closeBox();boot('+id+')','item '+(id===db.id?'ok':''))+
+ '<div>'+btn('全部题目','browse('+id+')')+btn('更新题库','updateMenu('+id+')')+btn('删除','removeMenu('+id+')','danger')+'</div></section>'
+}
+function removeMenu(id){
+ openBox('删除题库','<p>确定删除「'+esc(getBank(id).name)+'」的全部 '+questionsOf(id).length+' 道题吗？</p><p class="muted">本机的相关错题、收藏和学习进度也会删除。此操作无法撤销。</p>'+
+ btn('先导出完整备份','download({version:1,db},"习页备份")','line full')+
+ '<div class="row actions">'+btn('取消','banks()','line')+btn('确认删除','removeBank('+id+')','no')+'</div>')
+}
+function commitBank(d,message){
+ try{localStorage.setItem(key,JSON.stringify(d))}
+ catch{alert('本地空间不足，未保存更改。请先备份并释放空间。');return false}
+ db=d;closeBox();boot(db.id);toast(message);return true
+}
+function removeBank(id){
+ if(!getBank(id))return
+ const d=JSON.parse(JSON.stringify(db))
+ if(id>0){
+  d.banks.splice(id-1,1);d.records.splice(id,1)
+  if(d.id>id)d.id--
+ }else{
+  if(id===0)d.records[0]=null
+  else delete d.mlRecord
+  if(d.extra)delete d.extra[id]
+  d.removed=[...new Set([...(d.removed||[]),id])]
+  if(d.removed.includes(-1)&&d.removed.includes(0))d.legacy=false
+ }
+ if(db.id===id)d.id=library().map(x=>x[1]).filter(i=>i!==id).map(i=>id>0&&i>id?i-1:i)[0]??0
+ commitBank(d,'题库已删除')
+}
+function browse(id){
+ openBox('全部题目','<div class="row actions">'+btn('返回题库','banks()','line')+btn('更新题库','updateMenu('+id+')','primary')+'</div><p>'+esc(getBank(id).name)+'</p><input type="search" id="findQ" placeholder="搜索题干、选项或章节" oninput="showPage('+id+',0)"><div id="catalog"></div>')
+ showPage(id,0)
+}
+function showPage(id,page){
+ const query=$('findQ').value.trim().toLowerCase()
+ const list=questionsOf(id).map((q,i)=>[q,i]).filter(([q])=>[q.chapter,q.text,...(q.options||[])].join(' ').toLowerCase().includes(query))
+ const total=Math.max(1,Math.ceil(list.length/15))
+ const nav='<div class="row actions">'+btn('上一页','showPage('+id+','+(page-1)+')','line',page===0)+'<small>'+ (page+1)+' / '+total+' 页</small>'+btn('下一页','showPage('+id+','+(page+1)+')','line',page+1>=total)+'</div>'
+ $('catalog').innerHTML='<p class="muted">共 '+list.length+' 题</p>'+list.slice(page*15,page*15+15).map(([q,i])=>{
+  const images=q.sections?q.sections.map((v,j)=>j%2?rich(v):fig(v)).join(''):q.picture?fig(q.picture):''
+  const table=q.table?'<div class="table"><table>'+q.table.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join('')+'</tr>').join('')+'</table></div>':''
+  return '<section class="catalogQ"><small>'+(i+1)+' · '+esc(q.type)+' · '+esc(q.chapter)+'</small>'+lessonText(q.text)+images+table+
+  (q.options||[]).map((x,j)=>'<div>'+ABC[j]+'. '+rich(x)+'</div>').join('')+
+  '<details><summary>答案与解析</summary>'+(q.images?q.images.map(fig).join(''):lessonText(q.answer))+(q.explanation?'<hr>'+lessonText(q.explanation):'')+'</details></section>'
+ }).join('')+(total>1?nav:'')
+ $('modal').scrollTop=0
+}
+function updateMenu(id){
+ openBox('更新题库','<p>向「'+esc(getBank(id).name)+'」追加题目</p><p class="muted">会同时检查原题库和本次文件中的重复题。相同题干和选项只保留第一份，已有答案、解析和学习记录保持不变。</p>'+
+ btn('识别 PDF / Word','choosePaper('+id+')','primary full')+btn('从 JSON 追加','appendJSON('+id+')','line full')+btn('返回题库','banks()','line full'))
+}
+function appendJSON(id){
+ const f=document.createElement('input');f.type='file';f.accept='.json'
+ f.onchange=async()=>{
+  if(!f.files.length)return
+  try{
+   const x=JSON.parse((await f.files[0].text()).replace(/^\uFEFF/,''))
+   previewAppend(id,validate({name:getBank(id).name,questions:Array.isArray(x)?x:x.questions}).questions)
+  }catch(e){alert('无法导入。'+e.message)}
+ };f.click()
+}
+function fingerprint(q){
+ const tidy=s=>s.normalize('NFC').replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248)).replace(/[\s\u200b]+/g,'')
+ const stem=q.text.trim().replace(/^(?:第\s*\d+\s*题[.、:：]?|[（(]\d+[）)]|\d+[、．]|\d+\.(?!\d))\s*/,'')
+ return JSON.stringify([tidy(stem),(q.options||[]).map(tidy).sort()])
+}
+let pendingImport
+function previewAppend(id,rows){
+ const old=questionsOf(id),seen=new Set(old.map(fingerprint)),fresh=[],duplicates=[]
+ for(const q of rows){
+  const k=fingerprint(q)
+  if(seen.has(k))duplicates.push(q)
+  else{seen.add(k);fresh.push(q)}
+ }
+ pendingImport={id,fresh}
+ const summary=(label,items)=>items.length?'<details class="review"><summary>'+label+' '+items.length+' 题</summary>'+items.map(q=>'<p>'+esc(q.text)+'</p>').join('')+'</details>':''
+ openBox('查重结果','<p>'+esc(getBank(id).name)+' · 原有 '+old.length+' 题</p><p>本次读取 '+rows.length+' 题，跳过重复 '+duplicates.length+' 题，新增 '+fresh.length+' 题。</p>'+summary('新增题目',fresh)+summary('重复题目',duplicates)+
+ btn('确认导入 '+fresh.length+' 题','applyAppend()','primary full',!fresh.length)+btn('取消','banks()','line full'))
+ $('modal').scrollTop=0
+}
+function applyAppend(){
+ if(!pendingImport?.fresh.length)return
+ const {id,fresh}=pendingImport,old=questionsOf(id),d=JSON.parse(JSON.stringify(db))
+ if(id>0)d.banks[id-1].questions.push(...fresh)
+ else{d.extra??={};d.extra[id]=[...(d.extra[id]||[]),...fresh]}
+ const record=id===-1?d.mlRecord:d.records[id]
+ record?.configs.forEach((c,mode)=>{
+  if(!c)return
+  if(c.to===old.length)c.to+=fresh.length
+  if(c.size===old.length)c.size+=fresh.length
+  if(id===-1)for(const q of fresh)if(!old.some(x=>x.type===q.type)&&(mode!==1||q.options)&&!c.types.includes(q.type))c.types.push(q.type)
+ })
+ if(commitBank(d,'已新增 '+fresh.length+' 题')){pendingImport=null;browse(id)}
+}
 </script></body></html>
