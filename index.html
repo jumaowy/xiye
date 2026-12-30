@@ -165,7 +165,7 @@ function lessonText(value){
  }
  return out+'</div>'
 }
-function defaults(){return {types:practiceTypes(),chapter:'',from:1,to:Q.length,n:3,size:bank===machine&&m===0?Q.length:20,order:flash()?1:0,scope:0}}
+function defaults(){return {types:practiceTypes(),chapter:'',from:1,to:Q.length,n:3,size:bank===machine&&m===0?Q.length:20,order:m===0||flash()?1:0,scope:0}}
 function pool(c){
  let ids=Q.map((_,i)=>i).filter(i=>i+1>=c.from&&i+1<=c.to&&(!c.chapter||Q[i].chapter===c.chapter)&&c.types.includes(Q[i].type))
  return ids.filter(i=>{
@@ -175,16 +175,29 @@ function pool(c){
  return m!==0||!c.scope||!r.total
  })
 }
-function start(c,ids=pool(c)){
+function start(c,ids=pool(c),seen=[]){
+ if(m===0)c.order=1
  if(c.order)for(let j=ids.length-1;j>0;j--){let b=Math.floor(Math.random()*(j+1));[ids[j],ids[b]]=[ids[b],ids[j]]}
+ // Keep a fresh round from opening with the previous round's first question.
+ if(m===0&&ids.length>1&&ids[0]===R.sessions[0]?.list[0]){
+  const alt=1+Math.floor(Math.random()*(ids.length-1))
+  ;[ids[0],ids[alt]]=[ids[alt],ids[0]]
+ }
  const list=ids.slice(0,c.size)
  R.configs[m]=c
  S=R.sessions[m]={list,pos:0,results:{},picked:'',queue:[...list],draft:''}
+ if(m===0)S.seen=seen.concat(list)
  closeBox();render(true)
 }
+function remaining(c){
+ if(m!==0||!c.order)return pool(c).filter(i=>i>S.list.at(-1))
+ const used=new Set(Array.isArray(S.seen)?S.seen:S.list)
+ return pool(c).filter(i=>!used.has(i))
+}
 function nextBatch(){
- const c=R.configs[m],rest=pool(c).filter(i=>i>S.list.at(-1))
- start(c,rest)
+ const c=R.configs[m],rest=remaining(c)
+ const seen=m===0&&!c.order?pool(c).filter(i=>i<=S.list.at(-1)):Array.isArray(S.seen)?S.seen:S.list
+ start(c,rest,seen)
 }
 function enter(i){
  m=R.mode=i;S=R.sessions[m]
@@ -289,7 +302,7 @@ function render(top=false){
  if(!len||S.done){
  let title=S.done?'本轮完成':m===2&&!count(r=>r.wrong)?'没有待订正的错题':m===3&&!count(r=>r.star)?'暂时没有收藏':'当前范围没有可练习的题目'
  let sub=S.done?(flash()?'已掌握 '+len+' 张闪卡':'共 '+len+' 题，答对 '+correct+' 题，正确率 '+Math.round(100*correct/len)+'%'):m===2?'答错的题会自动收录，答对后可在设置中查看历史错题。':m===3?'点击题目右上角的星标收藏题目。':flash()?'可调整范围或提高掌握次数，已达标的卡片会自动跳过。':'请调整题型或范围。'
- $('main').innerHTML=heading+'<div class="box empty">'+icon(S.done?'check':['book','cards','wrong','star'][m])+'<h2>'+title+'</h2><p class="muted">'+sub+'</p>'+(S.done&&!flash()?btn('回看本轮','S.done=false;S.pos=0;render()','line')+' ':'')+(S.done&&!flash()&&!c.order&&pool(c).some(x=>x>S.list.at(-1))?btn('继续下一组','nextBatch()','primary'):btn(S.done?'再练一组':'调整设置','setup()','primary'))+'</div>';return
+ $('main').innerHTML=heading+'<div class="box empty">'+icon(S.done?'check':['book','cards','wrong','star'][m])+'<h2>'+title+'</h2><p class="muted">'+sub+'</p>'+(S.done&&!flash()?btn('回看本轮','S.done=false;S.pos=0;render()','line')+' ':'')+(S.done&&!flash()&&(m===0||!c.order)&&remaining(c).length?btn('继续下一组','nextBatch()','primary'):btn(S.done?'再练一组':'调整设置','setup()','primary'))+'</div>';return
  }
  let pct=Math.round(done/len*100)
  const hero='<div class="box hero">'+scene+'<h3>'+(flash()?'掌握进度':'本轮进度')+'</h3><div style="margin-top:7px"><strong>'+done+'</strong> <span class="muted"> / '+len+'</span></div><div class="bar"><div style="width:'+pct+'%"></div></div><div class="stats">'+(flash()?[[len-done,'待掌握'],[c.n,'目标次数'],[pct+'%','掌握率']]:[[correct,'答对'],[done-correct,'答错'],[done?Math.round(correct/done*100)+'%':'—','正确率']]).map(([n,t])=>'<div><b>'+n+'</b><span>'+t+'</span></div>').join('')+'</div></div>'
@@ -304,13 +317,13 @@ function setup(){
  function select(id,items,index){return '<select id="'+id+'" onchange="refresh()">'+items.map((x,j)=>'<option '+(index===j?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>'}
  const number=(id,v)=>'<input type="number" id="'+id+'" min="1" value="'+v+'" oninput="refresh()">'
  const scopes=[['全部题目','仅未练习'],['所有未掌握','待订正错题','我的收藏'],['待订正','全部历史错题'],['全部收藏']][m]
- openBox(modes[m]+'设置','<label>题型 · 可多选</label><div class="chips" id="chips"></div><label>章节</label>'+select('chapter',['全部章节',...chapters],chapters.indexOf(cfg.chapter)+1)+'<label>题库编号范围（1 – '+Q.length+'）</label><div class="flex">'+number('from',cfg.from)+'至'+number('to',cfg.to)+'</div><label>出题范围与顺序</label><div class="flex">'+select('scope',scopes,cfg.scope)+select('order',['顺序练习','随机练习'],cfg.order)+'</div><div class="flex"><div style="flex:1"><label>每轮'+(flash()?'卡片':'题目')+'数量</label>'+number('size',cfg.size)+'</div>'+(flash()?'<div style="flex:1"><label>掌握所需答对次数</label>'+number('n',cfg.n)+'</div>':'')+'</div><p class="hint">'+(flash()?'只累计闪卡中的正确作答。答错不清零，已掌握的题会跳过。':'新一轮将替换本轮答题卡，历史记录和收藏会保留。')+'</p><div id="match"></div>')
+ openBox(modes[m]+'设置','<label>题型 · 可多选</label><div class="chips" id="chips"></div><label>章节</label>'+select('chapter',['全部章节',...chapters],chapters.indexOf(cfg.chapter)+1)+'<label>题库编号范围（1 – '+Q.length+'）</label><div class="flex">'+number('from',cfg.from)+'至'+number('to',cfg.to)+'</div><label>出题范围与顺序</label><div class="flex">'+select('scope',scopes,cfg.scope)+(m===0?'<span class="pill" style="white-space:nowrap">每轮随机</span>':select('order',['顺序练习','随机练习'],cfg.order))+'</div><div class="flex"><div style="flex:1"><label>每轮'+(flash()?'卡片':'题目')+'数量</label>'+number('size',cfg.size)+'</div>'+(flash()?'<div style="flex:1"><label>掌握所需答对次数</label>'+number('n',cfg.n)+'</div>':'')+'</div><p class="hint">'+(flash()?'只累计闪卡中的正确作答。答错不清零，已掌握的题会跳过。':'新一轮将替换本轮答题卡，历史记录和收藏会保留。')+'</p><div id="match"></div>')
  refresh()
 }
 function toggleType(j){const t=practiceTypes()[j];cfg.types=cfg.types.includes(t)?cfg.types.filter(x=>x!==t):[...cfg.types,t];refresh()}
 function refresh(){
  cfg.chapter=$('chapter').selectedIndex?$('chapter').value:''
- cfg.order=$('order').selectedIndex;cfg.scope=$('scope').selectedIndex
+ cfg.order=m===0?1:$('order').selectedIndex;cfg.scope=$('scope').selectedIndex
  const fields=['from','to','size',...(flash()?['n']:[])]
  for(const k of fields)cfg[k]=+$ (k).value
  $('chips').innerHTML=practiceTypes().map((t,j)=>btn(t+' '+Q.filter(x=>x.type===t).length,'toggleType('+j+')',cfg.types.includes(t)?'sel':'')).join('')
