@@ -175,6 +175,77 @@ function pool(c){
  return m!==0||!c.scope||!r.total
  })
 }
+function choiceOrders(list,previous){
+ const orders={}
+ for(const i of list){
+  const q=Q[i]
+  if(!['单选','多选'].includes(q.type)||!q.options)continue
+  const original=ABC.slice(0,q.options.length),a=[...original]
+  const prev=previous?.orders?.[i]||original
+  for(let j=a.length-1;j>0;j--){
+   const k=Math.floor(Math.random()*(j+1))
+   ;[a[j],a[k]]=[a[k],a[j]]
+  }
+  if(a.length>1&&a.join('')===prev){
+   const k=1+Math.floor(Math.random()*(a.length-1))
+   ;[a[0],a[k]]=[a[k],a[0]]
+  }
+  orders[i]=a.join('')
+ }
+ return orders
+}
+function choiceMap(i){
+ const order=S.orders?.[i],n=Q[i].options?.length
+ if(typeof order!=='string'||order.length!==n||[...order].sort().join('')!==ABC.slice(0,n))return null
+ const toNew=x=>ABC[order.indexOf(x)]||x
+ const toOld=x=>order[ABC.indexOf(x)]||x
+ const letters=(s,fn)=>[...s].map(fn).sort().join('')
+ return {order,toNew,display:s=>letters(s,toNew),original:s=>letters(s,toOld)}
+}
+function roundQuestion(i){
+ const q=Q[i],map=choiceMap(i)
+ if(!map)return q
+ const labels=ABC.slice(0,map.order.length)
+ const group='['+labels+']'
+ const seq=group+'+(?:(?:[ \\t]*(?:、|，|,|和|与|及|或|/|&)[ \\t]*|[ \\t]+)'+group+'+)*'
+ const refs=new RegExp('(?<![A-Za-z0-9_])'+seq+'(?![A-Za-z0-9_])','g')
+ const protectedText=/\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|~~~[\s\S]*?~~~|https?:\/\/[^\s]+/g
+ const relabel=text=>text.replace(/[A-Z]/g,map.toNew)
+ function rewrite(value,option=false){
+  if(!value)return value
+  let end=0,out=''
+  function part(s){
+   return s.replace(refs,(token,at)=>{
+    const left=s.slice(0,at).trimEnd(),right=s.slice(at+token.length).trimStart()
+    const explicit=/(?:选项|选|答案|正确的是|错误的是|应为|故|所以|因此|排除|选择|考虑|只有|对应|正确答案为|答案是|答案为|答案应为|应选|答)\s*[：:（(【「“]?$/.test(left)
+    const verdict=/^(?:选项|项|均?正确|均?错误|不正确|不符合|符合|不对|错[。；，、,]|对[。；，、,]|说法|描述|的划分|是正确|是错误|是对的|是错的|不符合|为错|为对|分别为正确|都正确|都是正确|都是错误|都对|都错|均对|均错|都不|均不|为正确|为错误)/.test(right)
+    const heading=/(?:^|[\n。；;])\s*[（(【]?$/.test(s.slice(0,at))&&/^(?:[:：、)）】]|\.(?!\d))/.test(right)
+    const combined=option&&!left&&(!right||/^(?:均|都|皆|两项|三项|同时|的组合)/.test(right))&&token.length>1
+    if(!explicit&&!verdict&&!heading&&!combined&&!(left===''&&right===''&&!option&&s===value))return token
+    if(/^[A-Z]+$/.test(token)&&token.length>1){
+     if(new Set(token).size!==token.length||/^(CPU|ABCDEF|CAD|DB|AI|API|CNN|GPU|ASCII|BFS|DFS|FIFO)$/.test(token))return token
+     return map.display(token)
+    }
+    return relabel(token)
+   })
+  }
+  for(const m of value.matchAll(protectedText)){
+   out+=part(value.slice(end,m.index))+m[0];end=m.index+m[0].length
+  }
+  return out+part(value.slice(end))
+ }
+ const options=[...map.order].map(x=>{
+  const j=ABC.indexOf(x),s=q.options[j]
+  if(j>0&&/^(以上|上述|前面)(?:[一二两三四五六七八九\d]+[种项个]|均|全|都|皆|说法|选项)/.test(s)){
+   return s.replace(/^(以上|上述|前面)/,[...labels.slice(0,j)].map(map.toNew).sort().join('、')+' 这').replace(/这(?=均|全|都|皆)/,'')
+  }
+  return rewrite(s,true)
+ })
+ return {...q,options,answer:map.display(q.answer),text:rewrite(q.text),explanation:rewrite(q.explanation),
+  notes:q.notes?.map(n=>({...n,body:rewrite(n.body)}))}
+}
+
+
 function start(c,ids=pool(c),seen=[]){
  if(m===0)c.order=1
  if(c.order)for(let j=ids.length-1;j>0;j--){let b=Math.floor(Math.random()*(j+1));[ids[j],ids[b]]=[ids[b],ids[j]]}
@@ -185,7 +256,7 @@ function start(c,ids=pool(c),seen=[]){
  }
  const list=ids.slice(0,c.size)
  R.configs[m]=c
- S=R.sessions[m]={list,pos:0,results:{},picked:'',queue:[...list],draft:''}
+ S=R.sessions[m]={list,orders:choiceOrders(list,R.sessions[m]),pos:0,results:{},picked:'',queue:[...list],draft:''}
  if(m===0)S.seen=seen.concat(list)
  closeBox();render(true)
 }
@@ -218,11 +289,11 @@ function pick(j){
  render()
 }
 function grade(ok){
- let i=current(),q=Q[i];if(S.results[i])return
+ let i=current(),q=roundQuestion(i);if(S.results[i])return
  if(q.options){if(!S.picked)return;ok=S.picked===q.answer}
  const r=R.log[i]??={}
  r.total=(r.total||0)+1;r.wrong=!ok
- if(!ok){r.misses=(r.misses||0)+1;r.last=S.picked||S.draft}
+ if(!ok){r.misses=(r.misses||0)+1;r.last=choiceMap(i)?.original(S.picked)??(S.picked||S.draft)}
  if(flash()&&ok)r.hits=(r.hits||0)+1
  S.results[i]={ok,answer:S.picked,draft:S.draft}
  render()
@@ -259,7 +330,7 @@ function rich(value){
  return out+esc(value.slice(end))
 }
 function drawQuestion(i,c){
- const q=Q[i],r=stat(i),res=S.results[i],picked=res?.answer||S.picked
+ const q=roundQuestion(i),r=stat(i),res=S.results[i],picked=res?.answer||S.picked
  let html='<div class="row"><div class="flex"><span class="pill">'+q.type+(q.type==='大题'?'':'题')+'</span><span class="muted">'+esc(q.chapter)+(q.notes?' · 第 '+q.number+' 题 · '+q.score+' 分':'')+'</span></div>'+btn(icon('star')+'<span>'+(r.star?'已收藏':'收藏')+'</span>','toggleStar()','star '+(r.star?'gold':''))+'</div>'
  if(flash())html+='<small>闪卡 '+(S.list.indexOf(i)+1)+'　·　本卡已答对 '+(r.hits||0)+' / '+c.n+' 次</small>'
  if(m===2)html+='<small>累计答错 '+r.misses+' 次'+(r.wrong?' · 待订正':' · 已订正')+'</small>'
@@ -273,7 +344,7 @@ function drawQuestion(i,c){
  }).join('')
  else html+='<textarea rows="5" placeholder="在这里写下思路，也可以在纸上作答…" oninput="S.draft=this.value;save()" '+(res||S.reveal?'readonly':'')+'>'+esc(res?.draft||S.draft)+'</textarea>'
  if(res||S.reveal){
- if(m===2&&r.last&&q.options&&!r.wrong)html+='<small>上次错选 '+esc(r.last)+'</small>'
+ if(m===2&&r.last&&q.options&&!r.wrong)html+='<small>上次错选 '+esc(choiceMap(i)?.display(r.last)??r.last)+'</small>'
  html+='<div class="feedback '+(!res||res.ok?'ok':'no')+'"><b>'+(res?(res.ok?'回答正确':'回答错误 · 已记入错题本'):'对照参考答案，给自己评分')+'</b>'
  if(q.options)html+='　正确答案 '+q.answer+(res.ok?'':'　你的答案 '+picked)
  else html+=q.images?q.images.map(fig).join(''):bank===machine?lessonText(q.answer):'<p>'+rich(q.answer)+'</p>'
@@ -802,7 +873,7 @@ const tutor=(()=>{
   if(!model||!key||!(/^[!-~]+$/).test(key))throw Error('请填写模型和有效密钥。')
   return {url:u.href,host:u.host,model,key}
  }
- async function explain(q=Q[current()]){
+ async function explain(q=roundQuestion(current())){
   await ready
   stop();originQuestion=q
   if(!active)return setup(q)
